@@ -77,6 +77,18 @@ def clean(pcm, rate):
         if quiet[i:i+4].all():
             if i > 0: start = i + 2
             break
+    # 末尾の「ザッ」が声のすぐ後に続く（間に無音がない）場合：大きくて波形が細かい（ノイズ状の）所を探して手前で切る
+    zcr = (np.diff(np.signbit(a[:n*w].reshape(n, w)), axis=1)).mean(axis=1)
+    noisy = (rms > 1.5 * np.percentile(rms, 90)) & (zcr > 0.15)
+    noisy = noisy & (np.convolve(noisy, np.ones(3), "same") >= 2)   # 単発（声の「s」など）は除き、3コマ続くものだけ
+    noisy = np.convolve(noisy, np.ones(3), "same") > 0               # 続いた区間の前後1コマも含める
+    tail_n = min(end, 60)                                     # 最後の0.6秒を確認
+    hits = np.where(noisy[end - tail_n:end])[0]
+    if len(hits):
+        end = max(end - tail_n + int(hits[0]) - 1, start + 1)
+    hits = np.where(noisy[start:min(start + 30, end)])[0]     # 先頭0.3秒にも同じ雑音があれば、その後ろから使う
+    if len(hits):
+        start = start + int(hits[-1]) + 2
     out = a[start*w:end*w]
     f = min(len(out)//2, int(rate*0.015))                     # 15msのフェードで「プツッ」も防ぐ
     if f > 0:
